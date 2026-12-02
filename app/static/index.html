@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI DB Tuning Agent</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --bg:#f4f6f9; --panel:#ffffff; --ink:#18212f; --muted:#5d6b7e; --line:#e1e6ee; --soft:#f7f9fc;
+  --accent:#2457d6; --accent-ink:#ffffff; --accent-soft:#e8eefc;
+  --ok:#1f8a5b; --ok-soft:#e4f5ec; --warn:#b26a00; --warn-soft:#fff3e0; --crit:#c62f3a; --crit-soft:#fde8ea;
+  --info:#5d6b7e; --info-soft:#eef1f5; --code:#0f1b2d; --code-ink:#dce6f5;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--sans);background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45}
+button{font:inherit;cursor:pointer}
+.hidden{display:none!important}
+/* header */
+header{background:#0f1b2d;color:#e9eef7;padding:0 20px;display:flex;align-items:center;gap:18px;height:56px;position:sticky;top:0;z-index:5}
+header .brand{font-weight:650;letter-spacing:.2px;display:flex;align-items:center;gap:10px}
+header .brand .logo{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#3d7bff,#22b38a);display:grid;place-items:center;font-size:13px;font-weight:800;color:#fff}
+header .chips{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto;align-items:center}
+.chip{font-size:12px;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);white-space:nowrap}
+.chip.ro{background:#123b2c;border-color:#1f8a5b;color:#9ff0c8}
+.chip.warn{background:#4a3410;border-color:#b26a00;color:#ffd590}
+header .logout{background:none;border:1px solid rgba(255,255,255,.25);color:#e9eef7;border-radius:7px;padding:4px 10px}
+nav{display:flex;gap:2px;padding:0 20px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:56px;z-index:4;overflow-x:auto}
+nav button{background:none;border:none;padding:13px 14px;color:var(--muted);border-bottom:2px solid transparent;font-weight:550;white-space:nowrap}
+nav button.active{color:var(--accent);border-bottom-color:var(--accent)}
+main{max-width:1240px;margin:0 auto;padding:22px 20px 60px}
+/* panels */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:16px}
+.card h3{margin:0 0 10px;font-size:15px;display:flex;align-items:center;gap:8px}
+.card h3 .sub{font-weight:400;color:var(--muted);font-size:13px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+textarea,input,select{font:inherit;border:1px solid var(--line);border-radius:9px;padding:10px 12px;background:#fff;color:var(--ink);width:100%}
+textarea{resize:vertical;min-height:74px}
+textarea.sql{font-family:var(--mono);font-size:13px;min-height:150px}
+textarea:focus,input:focus,select:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.btn{background:var(--accent);color:var(--accent-ink);border:none;border-radius:9px;padding:10px 18px;font-weight:600}
+.btn:disabled{opacity:.55;cursor:wait}
+.btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line);font-weight:500}
+.btn.small{padding:5px 10px;font-size:12px;border-radius:7px}
+label.opt{display:flex;gap:6px;align-items:center;color:var(--muted);font-size:13px;width:auto}
+label.opt input{width:auto}
+.examples{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.examples button{background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:12.5px;color:var(--ink)}
+.examples button:hover{border-color:var(--accent);color:var(--accent)}
+pre.code{background:var(--code);color:var(--code-ink);font-family:var(--mono);font-size:12.5px;padding:12px 14px;border-radius:9px;overflow:auto;margin:8px 0;white-space:pre-wrap;word-break:break-word;position:relative}
+.codewrap{position:relative}
+.codewrap .copy{z-index:2;cursor:pointer;position:absolute;top:8px;right:8px;background:rgba(255,255,255,.12);color:#dce6f5;border:1px solid rgba(255,255,255,.2);border-radius:6px;font-size:11px;padding:2px 8px}
+.muted{color:var(--muted)}
+.small{font-size:12.5px}
+/* badges */
+.badge{display:inline-block;font-size:11px;font-weight:650;padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.3px}
+.sev-high,.st-crit{background:var(--crit-soft);color:var(--crit)}
+.sev-medium,.st-warn{background:var(--warn-soft);color:var(--warn)}
+.sev-low,.st-info,.sev-info,.st-unknown{background:var(--info-soft);color:var(--info)}
+.st-ok,.ok{background:var(--ok-soft);color:var(--ok)}
+.verified{background:var(--ok-soft);color:var(--ok)}
+.unverified{background:var(--info-soft);color:var(--info)}
+.grade{width:54px;height:54px;border-radius:12px;display:grid;place-items:center;font-size:26px;font-weight:800;color:#fff;flex:none}
+.g-A{background:#1f8a5b}.g-B{background:#4a9b3f}.g-C{background:#c08a00}.g-D{background:#d0622a}.g-F{background:#c62f3a}
+/* metrics */
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;flex:1}
+.metric{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+.metric .v{font-size:18px;font-weight:700}
+.metric .k{font-size:11.5px;color:var(--muted)}
+/* lists */
+.finding{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;background:#fff}
+.finding .t{font-weight:600;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.finding .d{color:var(--muted);font-size:13px;margin-top:3px}
+.finding .r{font-size:13px;margin-top:5px}
+.rec{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:10px 12px;margin:10px 0}
+.rec.t-rewrite{border-left-color:#22b38a}.rec.t-index{border-left-color:#2457d6}.rec.t-setting{border-left-color:#8a5cf6}
+.rec.t-statistics{border-left-color:#c08a00}.rec.t-sql{border-left-color:#d0622a}
+.rec .head{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:600}
+.rec .prio{background:var(--ink);color:#fff;border-radius:6px;font-size:11px;padding:1px 7px}
+/* table */
+.tablewrap{overflow:auto;max-height:430px;border:1px solid var(--line);border-radius:10px}
+table.data{border-collapse:collapse;width:100%;font-size:12.5px}
+table.data th{position:sticky;top:0;background:var(--soft);text-align:left;font-weight:600;border-bottom:1px solid var(--line);padding:7px 9px;white-space:nowrap}
+table.data td{border-bottom:1px solid var(--line);padding:6px 9px;white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis}
+table.data td.num{text-align:right;font-variant-numeric:tabular-nums}
+/* plan */
+.plan{font-family:var(--mono);font-size:12px;border:1px solid var(--line);border-radius:10px;overflow:auto}
+.pnode{display:grid;grid-template-columns:minmax(380px,1fr) 110px 110px 150px;gap:8px;padding:5px 10px;border-bottom:1px solid var(--line);align-items:center}
+.pnode:last-child{border-bottom:none}
+.pnode.headrow{background:var(--soft);font-family:var(--sans);font-weight:600;font-size:12px}
+.pnode .lab{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pnode .bar{height:8px;background:var(--accent-soft);border-radius:4px;position:relative;overflow:hidden}
+.pnode .bar span{position:absolute;left:0;top:0;bottom:0;background:var(--accent);border-radius:4px}
+.pnode.hot .bar span{background:var(--crit)}
+.pnode .num{text-align:right;font-variant-numeric:tabular-nums}
+.pnode .bad{color:var(--crit);font-weight:700}
+.pdetail{color:var(--muted);font-size:11px;white-space:normal}
+details{margin:6px 0}
+summary{cursor:pointer;color:var(--accent);font-weight:550}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}.pnode{grid-template-columns:minmax(260px,1fr) 80px 80px 90px}}
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.notice{padding:10px 12px;border-radius:10px;margin:8px 0;font-size:13.5px}
+.notice.err{background:var(--crit-soft);color:var(--crit)}
+.notice.warn{background:var(--warn-soft);color:#7a4a00}
+.notice.info{background:var(--accent-soft);color:#1b3f9c}
+.timings{display:flex;gap:6px;flex-wrap:wrap}
+.timings span{font-size:11.5px;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:2px 7px;color:var(--muted)}
+/* chat */
+.chatlog{display:flex;flex-direction:column;gap:12px;margin-bottom:12px}
+.msg{max-width:88%;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:#fff}
+.msg.user{align-self:flex-end;background:var(--accent);color:#fff;border-color:var(--accent)}
+.msg .md p{margin:.4em 0}.msg .md h1,.msg .md h2,.msg .md h3,.msg .md h4{margin:.6em 0 .3em;font-size:15px}
+.msg .md ul{margin:.3em 0;padding-left:20px}
+.msg code{font-family:var(--mono);background:var(--soft);padding:1px 4px;border-radius:4px;font-size:12.5px}
+.trace{font-size:12px;color:var(--muted);margin-top:6px}
+.trace .tc{font-family:var(--mono);background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:4px 7px;margin:4px 0;white-space:pre-wrap;word-break:break-word}
+/* login */
+.login{max-width:380px;margin:12vh auto;background:#fff;border:1px solid var(--line);border-radius:14px;padding:28px}
+.login h2{margin:0 0 4px}
+.login input{margin:8px 0}
+.pctbar{height:6px;background:var(--accent-soft);border-radius:3px;overflow:hidden;min-width:70px}
+.pctbar span{display:block;height:100%;background:var(--accent)}
+.score{font-size:40px;font-weight:800}
+</style>
+</head>
+<body>
+
+<div id="loginView" class="login hidden">
+  <h2>AI DB Tuning Agent</h2>
+  <p class="muted small">Read-only performance analysis, query tuning and English-to-SQL. Authorised users only.</p>
+  <input id="lu" placeholder="Username" autocomplete="username">
+  <input id="lp" type="password" placeholder="Password" autocomplete="current-password">
+  <button class="btn" style="width:100%;margin-top:8px" id="loginBtn">Sign in</button>
+  <div id="loginErr" class="notice err hidden"></div>
+</div>
+
+<div id="appView" class="hidden">
+  <header>
+    <div class="brand"><div class="logo">DB</div>AI DB Tuning Agent</div>
+    <div class="chips" id="chips"></div>
+    <button class="logout" id="logoutBtn">Sign out</button>
+  </header>
+  <nav id="tabs">
+    <button data-tab="ask" class="active">Ask in English</button>
+    <button data-tab="tune">Tune SQL</button>
+    <button data-tab="chat">DBA Chat</button>
+    <button data-tab="workload" data-perm="workload">Workload</button>
+    <button data-tab="health" data-perm="health">Health</button>
+    <button data-tab="schema">Schema</button>
+    <button data-tab="history">History</button>
+  </nav>
+  <main>
+    <!-- ASK -->
+    <section id="tab-ask">
+      <div class="card">
+        <h3>Ask a question about your data <span class="sub">English in, SQL + performance analysis + tuning out</span></h3>
+        <textarea id="askQ" placeholder="e.g. Which 10 customers spent the most in 2025, and where are they from?"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" id="askBtn">Generate, run &amp; tune</button>
+          <label class="opt"><input type="checkbox" id="askExec" checked> Execute query</label>
+          <label class="opt"><input type="checkbox" id="askTune" checked> Tune (indexes, rewrites, settings)</label>
+          <label class="opt"><input type="checkbox" id="askFollow" checked> Use previous questions as context</label>
+          <label class="opt dba-only hidden"><input type="checkbox" id="askForce"> Bypass cost firewall</label>
+          <select class="llmSel" id="askLlm" title="AI model" style="width:auto"></select>
+          <button class="btn ghost small" id="askClear" style="margin-left:auto">Clear context</button>
+        </div>
+        <div class="examples" id="askExamples"></div>
+      </div>
+      <div id="askOut"></div>
+    </section>
+
+    <!-- TUNE -->
+    <section id="tab-tune" class="hidden">
+      <div class="card">
+        <h3>Analyse and tune a SQL query <span class="sub">EXPLAIN ANALYZE, anti-patterns, HypoPG index what-ifs, verified rewrites</span></h3>
+        <textarea id="tuneSql" class="sql" spellcheck="false" placeholder="SELECT ..."></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" id="tuneBtn">Analyse &amp; tune</button>
+          <label class="opt"><input type="checkbox" id="tuneExec" checked> Execute and show rows</label>
+          <label class="opt dba-only hidden"><input type="checkbox" id="tuneForce"> Bypass cost firewall</label>
+          <select class="llmSel" id="tuneLlm" title="AI model for rewrite ideas" style="width:auto"></select>
+        </div>
+        <div class="examples" id="tuneExamples"></div>
+      </div>
+      <div id="tuneOut"></div>
+    </section>
+
+    <!-- CHAT -->
+    <section id="tab-chat" class="hidden">
+      <div class="card">
+        <h3>DBA chat agent <span class="sub">the AI picks read-only tools (run SQL, explain, what-if indexes, workload, health) to answer</span></h3>
+        <div class="chatlog" id="chatLog"></div>
+        <textarea id="chatIn" placeholder="e.g. Why are customer order-history lookups slow, and what exactly should I change?"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" id="chatBtn">Send</button>
+          <button class="btn ghost small" id="chatReset">New conversation</button>
+          <select class="llmSel" id="chatLlm" title="AI model" style="width:auto"></select>
+        </div>
+        <div class="examples" id="chatExamples"></div>
+      </div>
+    </section>
+
+    <!-- WORKLOAD -->
+    <section id="tab-workload" class="hidden">
+      <div class="card">
+        <h3>Workload analysis <span class="sub">from pg_stat_statements - what costs the most in aggregate</span></h3>
+        <div class="row">
+          <select id="wlOrder" style="width:auto"><option value="total">Order by total time</option><option value="mean">Mean time</option>
+            <option value="calls">Calls</option><option value="io">Disk reads</option><option value="temp">Temp spill</option></select>
+          <select id="wlLimit" style="width:auto"><option>5</option><option selected>10</option><option>20</option></select>
+          <button class="btn" id="wlBtn">Analyse workload</button>
+        </div>
+      </div>
+      <div id="wlOut"></div>
+    </section>
+
+    <!-- HEALTH -->
+    <section id="tab-health" class="hidden">
+      <div class="card"><div class="row"><h3 style="margin:0">Database health check</h3><button class="btn" id="hcBtn" style="margin-left:auto">Run health check</button></div></div>
+      <div id="hcOut"></div>
+    </section>
+
+    <!-- SCHEMA -->
+    <section id="tab-schema" class="hidden"><div id="schemaOut"></div></section>
+
+    <!-- HISTORY -->
+    <section id="tab-history" class="hidden">
+      <div class="card"><div class="row"><h3 style="margin:0">Audit history</h3>
+        <label class="opt dba-only hidden"><input type="checkbox" id="histAll"> All users</label>
+        <button class="btn ghost small" id="histBtn" style="margin-left:auto">Refresh</button></div></div>
+      <div id="histOut"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+"use strict";
+// ------------------------------------------------------------------ utils
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (n, d=1) => (n === null || n === undefined || n === "") ? "–" : (typeof n === "number" ? n.toLocaleString(undefined,{maximumFractionDigits:d}) : esc(n));
+const store = { get(k){ try { return sessionStorage.getItem(k); } catch(e){ return null; } },
+                set(k,v){ try { sessionStorage.setItem(k,v); } catch(e){} }, del(k){ try { sessionStorage.removeItem(k); } catch(e){} } };
+let TOKEN = store.get("dbagent_token");
+let ME = null;
+let askHistory = [];
+let chatMsgs = [];
+
+async function api(method, path, body){
+  const res = await fetch(path, {method, headers: {"Content-Type":"application/json", ...(TOKEN ? {"Authorization":"Bearer "+TOKEN} : {})},
+                                 body: body ? JSON.stringify(body) : undefined});
+  if (res.status === 401){ logout(); throw new Error("Session expired - please sign in again."); }
+  let data; try { data = await res.json(); } catch(e){ data = {}; }
+  if (!res.ok) throw new Error(data.detail || ("HTTP " + res.status));
+  return data;
+}
+function codeBlock(sql, runnable){
+  const id = "c" + Math.random().toString(36).slice(2);
+  const run = runnable ? `<button class="copy" style="right:64px" data-run="${id}" title="Execute this query (read-only) and show its rows">Run</button>` : "";
+  return `<div class="codewrap">${run}<button class="copy" data-copy="${id}">Copy</button><pre class="code" id="${id}">${esc(sql)}</pre></div>` +
+         (runnable ? `<div id="${id}-out"></div>` : "");
+}
+async function runSql(btn){
+  const sql = $(btn.dataset.run).innerText, out = $(btn.dataset.run + "-out");
+  btn.disabled = true;
+  out.innerHTML = notice("info", `<span class="spinner"></span> Running the query (read-only)...`);
+  try {
+    const r = await api("POST", "/api/tune", {sql, execute: true, tune: false});
+    if (r.status !== "ok" || !r.result) {
+      out.innerHTML = notice(r.cost_firewall ? "warn" : "err", esc(r.error || (r.cost_firewall && r.cost_firewall.message) || "The query returned no result."));
+    } else {
+      const m = r.result.masking;
+      out.innerHTML = `<div class="small muted" style="margin:6px 0">Output: ${r.result.row_count} row${r.result.row_count===1?"":"s"}${r.result.truncated?" (truncated)":""} · ${fmt(r.result.elapsed_ms)} ms` +
+        `${m && m.masked_columns && m.masked_columns.length ? " · PII masked: " + m.masked_columns.map(esc).join(", ") : ""}` +
+        ` <button class="btn ghost small" onclick="downloadCsv()">CSV</button></div>` + dataTable(r.result.columns, r.result.rows);
+      window.__lastRows = r.result;
+    }
+  } catch(e){ out.innerHTML = notice("err", esc(e.message)); }
+  btn.disabled = false;
+}
+document.addEventListener("click", (e) => {
+  const rb = e.target.closest("[data-run]");
+  if (rb) { runSql(rb); return; }
+  const b = e.target.closest("[data-copy]");
+  if (b){ const t = $(b.dataset.copy).innerText; navigator.clipboard?.writeText(t); b.textContent = "Copied"; setTimeout(()=>b.textContent="Copy", 1200); }
+  const ex = e.target.closest("[data-example]");
+  if (ex){ const tgt = $(ex.dataset.target); tgt.value = ex.dataset.example; tgt.focus(); }
+});
+function busy(btn, on, label){ btn.disabled = on; if (on){ btn.dataset.l = btn.innerHTML; btn.innerHTML = `<span class="spinner"></span> ${label||"Working..."}`; } else if (btn.dataset.l) btn.innerHTML = btn.dataset.l; }
+function notice(kind, html){ return `<div class="notice ${kind}">${html}</div>`; }
+function badge(cls, text){ return `<span class="badge ${cls}">${esc(text)}</span>`; }
+
+// ------------------------------------------------------------------ auth
+async function login(){
+  $("loginErr").classList.add("hidden");
+  try {
+    const r = await api("POST", "/api/login", {username: $("lu").value.trim(), password: $("lp").value});
+    TOKEN = r.token; store.set("dbagent_token", TOKEN); await boot();
+  } catch(e){ $("loginErr").textContent = e.message; $("loginErr").classList.remove("hidden"); }
+}
+function logout(){ TOKEN = null; store.del("dbagent_token"); $("appView").classList.add("hidden"); $("loginView").classList.remove("hidden"); }
+$("loginBtn").onclick = login; $("lp").addEventListener("keydown", e => { if (e.key === "Enter") login(); });
+$("logoutBtn").onclick = logout;
+
+async function boot(){
+  if (!TOKEN){ logout(); return; }
+  try { ME = await api("GET", "/api/me"); } catch(e){ return; }
+  $("loginView").classList.add("hidden"); $("appView").classList.remove("hidden");
+  const a = ME.agent || {};
+  const chips = [];
+  if (a.database) chips.push(`<span class="chip">${esc(a.database.db)} · ${esc(a.database.role)}</span>`);
+  if (a.readonly_role) chips.push(a.readonly_role.ok ? `<span class="chip ro">READ-ONLY verified</span>` : `<span class="chip warn">role not read-only!</span>`);
+  chips.push(a.llm ? `<span class="chip">LLM: ${esc(a.llm)}</span>` : `<span class="chip warn">no LLM: ${esc((a.llm_error||ME.agent_error||"").slice(0,60))}</span>`);
+  if (a.extensions) chips.push(`<span class="chip">hypopg ${a.extensions.hypopg ? "✓" : "✗"} · pg_stat_statements ${a.extensions.pg_stat_statements ? "✓" : "✗"}</span>`);
+  chips.push(`<span class="chip">${esc(ME.user.username)} (${esc(ME.user.role)}${ME.user.pii_access ? ", PII" : ""})</span>`);
+  $("chips").innerHTML = chips.join("");
+  const perms = new Set(ME.permissions);
+  document.querySelectorAll("nav button[data-perm]").forEach(b => b.classList.toggle("hidden", !perms.has(b.dataset.perm)));
+  document.querySelectorAll(".dba-only").forEach(el => el.classList.toggle("hidden", ME.user.role !== "dba"));
+  if (ME.agent_error) $("askOut").innerHTML = notice("err", "Agent unavailable: " + esc(ME.agent_error));
+  const opts = (a.llm_options || []);
+  const errs = a.llm_provider_errors || {};
+  document.querySelectorAll(".llmSel").forEach(sel => {
+    sel.innerHTML = opts.map(o => `<option value="${esc(o.name)}">${esc(o.label)}</option>`).join("") +
+      Object.entries(errs).filter(([k]) => !opts.some(o => o.name === k)).map(([k, v]) => `<option disabled title="${esc(v)}">${esc(k)} - unavailable</option>`).join("");
+    sel.classList.toggle("hidden", opts.length + Object.keys(errs).length < 2);
+  });
+  if (Object.keys(errs).length) $("askOut").innerHTML = notice("warn", "Some AI providers were unavailable at start-up (Ollama is retried automatically): " +
+      Object.entries(errs).map(([k, v]) => `<b>${esc(k)}</b>: ${esc(v)}`).join("<br>"));
+}
+
+// ------------------------------------------------------------------ tabs
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x === b));
+  document.querySelectorAll("main > section").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + b.dataset.tab));
+  if (b.dataset.tab === "schema" && !$("schemaOut").dataset.loaded) loadSchema();
+  if (b.dataset.tab === "history") loadHistory();
+});
+
+// ------------------------------------------------------------------ examples
+const EX = {
+  askExamples: ["Top 10 customers by total spend in 2025 with their country",
+    "Monthly delivered revenue for the last 12 months by sales channel",
+    "Which products with at least 50 reviews have the worst average rating?",
+    "How many orders were cancelled per country last year?",
+    "Show the latest 20 orders of the customer with email user4242@example.com",
+    "Which brands have the highest return rate in 2026?"],
+  tuneExamples: [
+    "SELECT c.country, count(*) AS orders, sum(o.total_amount) AS revenue\nFROM shop.orders o JOIN shop.customers c ON c.customer_id = o.customer_id\nWHERE extract(year from o.order_date) = 2025 AND o.status = 'delivered'\nGROUP BY c.country ORDER BY revenue DESC",
+    "SELECT c.customer_id, c.first_name, c.city\nFROM shop.customers c\nWHERE c.country = 'India'\n  AND c.customer_id NOT IN (SELECT customer_id FROM shop.support_tickets)\nORDER BY c.customer_id LIMIT 50",
+    "SELECT o.order_id, o.order_date, o.total_amount\nFROM shop.orders o\nWHERE o.customer_id = 4242\nORDER BY o.order_date DESC LIMIT 20",
+    "SELECT p.brand, count(*) AS lines, sum(oi.quantity * oi.unit_price) AS gross\nFROM shop.order_items oi JOIN shop.products p ON p.product_id = oi.product_id\nWHERE oi.product_id IN (SELECT product_id FROM shop.reviews WHERE rating = 1)\nGROUP BY p.brand ORDER BY gross DESC"],
+  chatExamples: ["What are the top 3 things slowing this database down right now, and the exact fixes?",
+    "Why is looking up a customer's order history slow? Prove the fix with a what-if index.",
+    "Which indexes are wasting space and are safe to drop?",
+    "Which country had the highest average order value last quarter?"],
+};
+for (const [id, list] of Object.entries(EX)){
+  const tgt = id === "askExamples" ? "askQ" : id === "tuneExamples" ? "tuneSql" : "chatIn";
+  $(id).innerHTML = list.map(q => `<button data-target="${tgt}" data-example="${esc(q)}">${esc(q.split("\n")[0].slice(0,70))}${q.length>70||q.includes("\n")?"…":""}</button>`).join("");
+}
+
+// ------------------------------------------------------------------ ask / tune
+$("askBtn").onclick = async () => {
+  const q = $("askQ").value.trim(); if (!q) return;
+  const btn = $("askBtn"); busy(btn, true, "Thinking, running, tuning...");
+  $("askOut").innerHTML = notice("info", `<span class="spinner"></span> Translating to SQL, executing read-only, analysing the plan and testing tuning options...`);
+  try {
+    const r = await api("POST", "/api/ask", {question: q, history: $("askFollow").checked ? askHistory.slice(-6) : [],
+                                             execute: $("askExec").checked, tune: $("askTune").checked, force: $("askForce").checked,
+                                             llm: $("askLlm").value || null});
+    if (r.sql && r.status === "ok") askHistory.push({question: q, sql: r.sql});
+    $("askOut").innerHTML = renderAnalysis(r);
+  } catch(e){ $("askOut").innerHTML = notice("err", esc(e.message)); }
+  busy(btn, false);
+};
+$("askQ").addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("askBtn").click(); });
+$("askClear").onclick = () => { askHistory = []; $("askOut").innerHTML = notice("info", "Conversation context cleared."); };
+$("tuneBtn").onclick = async () => {
+  const sql = $("tuneSql").value.trim(); if (!sql) return;
+  const btn = $("tuneBtn"); busy(btn, true, "Analysing...");
+  $("tuneOut").innerHTML = notice("info", `<span class="spinner"></span> Running EXPLAIN ANALYZE, testing hypothetical indexes and verifying rewrites...`);
+  try { $("tuneOut").innerHTML = renderAnalysis(await api("POST", "/api/tune", {sql, execute: $("tuneExec").checked, force: $("tuneForce").checked, llm: $("tuneLlm").value || null})); }
+  catch(e){ $("tuneOut").innerHTML = notice("err", esc(e.message)); }
+  busy(btn, false);
+};
+
+function renderAnalysis(r){
+  let h = "";
+  if (r.status === "clarification") return notice("warn", "<b>I need a bit more detail:</b> " + esc(r.clarification));
+  if (r.status === "blocked") return notice("err", "<b>Blocked.</b> " + esc(r.error)) + (r.sql ? codeBlock(r.sql) : "");
+  if (r.status === "error" && !r.performance) {
+    h += notice("err", "<b>Error:</b> " + esc(r.error));
+    if (r.generation && r.generation.attempt_log) h += attemptLog(r.generation);
+    return h;
+  }
+  // --- SQL
+  const g = r.generation;
+  h += `<div class="card"><h3>${g ? "Generated SQL" : "SQL"} ${g ? `<span class="sub">${esc(g.provider_used ? g.provider_used + " · " : "")}${esc(g.llm||"")} · ${g.attempts} attempt${g.attempts>1?"s":""}${g.confidence!=null?` · confidence ${Math.round(g.confidence*100)}%`:""}</span>` : ""}</h3>`;
+  if (g && g.fell_back) h += notice("warn", "The primary model was unavailable, so this answer came from the fallback model.");
+  if (g && g.explanation) h += `<div>${esc(g.explanation)}</div>`;
+  if (g && g.assumptions && g.assumptions.length) h += `<div class="small muted" style="margin-top:4px">Assumptions: ${g.assumptions.map(esc).join(" · ")}</div>`;
+  h += codeBlock(r.sql);
+  if (g && g.attempts > 1) h += attemptLog(g);
+  if (r.cost_firewall) h += notice("warn", `<b>Cost firewall:</b> ${esc(r.cost_firewall.message)} (estimated cost ${fmt(r.cost_firewall.estimated_cost,0)} &gt; ${fmt(r.cost_firewall.threshold,0)})`);
+  (r.errors||[]).forEach(e => h += notice("warn", esc(e)));
+  h += `</div>`;
+  // --- results
+  const res = r.result_tuned || r.result;
+  if (res) {
+    const m = res.masking, tuned = !!r.result_tuned;
+    h += `<div class="card"><h3>${tuned ? "Results from the tuned query" : "Results"} <span class="sub">${res.row_count} row${res.row_count===1?"":"s"}${res.truncated?" (truncated)":""} · ${fmt(res.elapsed_ms)} ms${tuned ? ` (original query: ${fmt(res.original_ms)} ms)` : ""}</span>
+          <button class="btn ghost small" style="margin-left:auto" onclick="downloadCsv()">CSV</button></h3>`;
+    if (tuned) h += `<div class="small muted" style="margin-bottom:6px">${badge("verified","tuned")} These rows come from the faster rewritten query, proven to return exactly the same rows as the original.</div>` +
+      `<details style="margin-bottom:8px"><summary>Tuned SQL that produced these rows</summary>${codeBlock(res.sql)}</details>`;
+    if (m && m.masked_columns && m.masked_columns.length) h += `<div class="small muted" style="margin-bottom:6px">PII masked: ${m.masked_columns.map(esc).join(", ")} (your role has no PII access)</div>`;
+    h += dataTable(res.columns, res.rows);
+    h += `</div>`;
+    window.__lastRows = res;
+  }
+  // --- performance
+  const p = r.performance;
+  if (p) {
+    const m = p.metrics;
+    h += `<div class="card"><h3>Performance analysis <span class="sub">${m.analyzed ? "EXPLAIN (ANALYZE, BUFFERS)" : "estimated plan only"}</span></h3>
+      <div class="row" style="align-items:stretch"><div class="grade g-${p.grade}" title="score ${p.score}/100">${p.grade}</div><div class="metrics">
+      ${metric(m.execution_ms!=null ? fmt(m.execution_ms) + " ms" : "–", "execution time")}
+      ${metric(m.planning_ms!=null ? fmt(m.planning_ms) + " ms" : "–", "planning time")}
+      ${metric(fmt(m.total_cost,0), "planner cost")}
+      ${metric(m.actual_rows!=null ? fmt(m.actual_rows,0) : fmt(m.estimated_rows,0), m.actual_rows!=null ? "rows returned" : "rows (est.)")}
+      ${m.cache_hit_pct!=null ? metric(fmt(m.cache_hit_pct) + "%", "buffer cache hits") : ""}
+      ${m.data_touched_mb!=null ? metric(fmt(m.data_touched_mb) + " MB", "data touched") : ""}
+      ${m.temp_written_mb ? metric(fmt(m.temp_written_mb) + " MB", "spilled to disk") : ""}
+      ${m.jit_ms ? metric(fmt(m.jit_ms) + " ms", "JIT") : ""}
+      </div></div>`;
+    if (m.worst_misestimate && m.worst_misestimate.factor >= 10) h += `<div class="small muted" style="margin-top:8px">Worst row misestimate: ${esc(m.worst_misestimate.node)} - estimated ${fmt(m.worst_misestimate.estimated,0)}, actual ${fmt(m.worst_misestimate.actual,0)} (${fmt(m.worst_misestimate.factor)}x)</div>`;
+    const all = [...p.findings.map(f => ({...f, src:"plan"})), ...p.lint.map(f => ({...f, src:"sql"}))];
+    if (all.length) h += `<div style="margin-top:12px">` + all.map(f => `<div class="finding"><div class="t">${badge("sev-"+f.severity, f.severity)} ${esc(f.title)} <span class="small muted">${f.src === "plan" ? "plan" : "SQL"} · ${esc(f.code)}</span></div>
+        <div class="d">${esc(f.detail)}</div><div class="r">→ ${esc(f.recommendation)}</div></div>`).join("") + `</div>`;
+    else h += notice("info", "No performance problems detected in this plan.");
+    h += `<details style="margin-top:12px"><summary>Execution plan (${p.plan_nodes.length} nodes)</summary>${planTree(p.plan_nodes, m.analyzed)}</details></div>`;
+  }
+  // --- tuning
+  const t = r.tuning;
+  if (t) {
+    h += `<div class="card"><h3>Tuning recommendations <span class="sub">verified = measured on your data or proven by the planner with hypothetical indexes; nothing was changed</span></h3>`;
+    if (t.ai_summary) h += notice("info", "<b>AI diagnosis:</b> " + esc(t.ai_summary));
+    const recs = r.recommendations || [];
+    if (!recs.length) h += notice("info", "This query is already in good shape - no change found that is worth making.");
+    recs.forEach(x => {
+      h += `<div class="rec t-${esc(x.type)}"><div class="head"><span class="prio">#${x.priority}</span>${badge(x.verified ? "verified" : "unverified", x.verified ? "verified" : "advice")} ${badge("sev-info", x.type)} ${esc(x.title)}</div>
+        <div class="small muted" style="margin-top:3px">${esc(x.impact || "")}${x.evidence ? " · " + esc(x.evidence) : ""}</div>${codeBlock(x.action, x.type === "rewrite")}</div>`;
+    });
+    const ia = t.index_advice || {};
+    h += `<div class="grid2">`;
+    h += `<div><details><summary>Index advisor details</summary>`;
+    if (ia.cost_before != null && (ia.recommended||[]).length) h += `<p class="small">Estimated cost ${fmt(ia.cost_before,0)} → ${fmt(ia.cost_after,0)} (${fmt(ia.gain_pct)}% cheaper) with ${ (ia.recommended||[]).length } index(es), verified with ${esc(ia.verified_with || "heuristics")}. ${fmt(ia.candidates_considered,0)} candidates tested.</p>`;
+    if (ia.note) h += `<p class="small muted">${esc(ia.note)}</p>`;
+    if (ia.plan_after) h += `<div class="small muted">Plan with the recommended indexes:</div><pre class="code">${esc(ia.plan_after)}</pre>`;
+    if ((ia.alternatives||[]).length) h += `<div class="small"><b>Alternatives:</b><ul>${ia.alternatives.map(a => `<li><code>${esc(a.ddl)}</code> - ${fmt(a.gain_pct_alone)}%, ~${fmt(a.est_size_mb)} MB</li>`).join("")}</ul></div>`;
+    if ((ia.rejected||[]).length) h += `<div class="small muted"><b>Rejected:</b><ul>${ia.rejected.slice(0,6).map(a => `<li>${esc(a.ddl)} - ${esc(a.reason)}</li>`).join("")}</ul></div>`;
+    if (t.index_advice_after_rewrite) h += `<div class="small"><b>After the rewrite:</b> cost ${fmt(t.index_advice_after_rewrite.cost_before,0)} → ${fmt(t.index_advice_after_rewrite.cost_after,0)}</div><pre class="code">${esc(t.index_advice_after_rewrite.plan_after||"")}</pre>`;
+    h += `</details></div><div><details><summary>Rewrites tested (${(t.rewrites||[]).length})</summary>`;
+    (t.rewrites||[]).forEach(x => { h += `<div class="finding"><div class="t">${badge(x.accepted ? "verified" : "sev-medium", x.accepted ? "accepted" : "rejected")} ${esc(x.source)}${x.rule ? " · " + esc(x.rule) : ""}</div>
+      <div class="d">${esc(x.verdict || "")}${x.original_ms != null ? ` · ${fmt(x.original_ms)} ms → ${fmt(x.rewrite_ms)} ms` : ""}</div>${x.rationale ? `<div class="r small">${esc(x.rationale)}</div>` : ""}${codeBlock(x.sql, true)}</div>`; });
+    (t.settings_experiments||[]).forEach(s => { h += `<div class="finding"><div class="t">${badge(s.helps ? "verified" : "sev-low", s.helps ? "helps" : "no gain")} setting ${esc(JSON.stringify(s.settings))}</div><div class="d">${s.error ? esc(s.error) : `${fmt(s.baseline_ms)} ms → ${fmt(s.with_setting_ms)} ms (${fmt(s.gain_pct)}%)`}</div></div>`; });
+    if (t.baseline) h += `<p class="small muted">Baseline: median ${fmt(t.baseline.median_ms)} ms over runs ${t.baseline.runs_ms.map(v=>fmt(v)).join(", ")} ms</p>`;
+    h += `</details></div></div></div>`;
+  }
+  if (r.timings_ms) h += `<div class="timings">${Object.entries(r.timings_ms).map(([k,v]) => `<span>${esc(k)} ${fmt(v)} ms</span>`).join("")}${r.duration_ms ? `<span><b>total ${fmt(r.duration_ms)} ms</b></span>` : ""}</div>`;
+  return h;
+}
+function attemptLog(g){
+  return `<details><summary>Self-correction log (${g.attempt_log.length} attempt${g.attempt_log.length>1?"s":""})</summary>` +
+    g.attempt_log.map(a => `<div class="finding"><div class="t">Attempt ${a.attempt} ${a.error ? badge("sev-medium", "fixed") : badge("verified", "valid")}</div>${a.error ? `<div class="d">${esc(a.error)}</div>` : ""}${a.sql ? codeBlock(a.sql) : ""}</div>`).join("") + `</details>`;
+}
+function metric(v, k){ return `<div class="metric"><div class="v">${v}</div><div class="k">${esc(k)}</div></div>`; }
+function dataTable(cols, rows){
+  if (!cols || !cols.length) return `<div class="muted">No columns.</div>`;
+  const isNum = cols.map((_, i) => rows.length && rows.every(r => r[i] === null || typeof r[i] === "number"));
+  return `<div class="tablewrap"><table class="data"><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>` +
+    rows.map(r => `<tr>${r.map((v, i) => `<td class="${isNum[i] ? "num" : ""}" title="${esc(typeof v === "object" ? JSON.stringify(v) : v)}">${v === null ? '<span class="muted">null</span>' : esc(typeof v === "object" ? JSON.stringify(v) : (typeof v === "number" ? v.toLocaleString(undefined,{maximumFractionDigits:4}) : v))}</td>`).join("")}</tr>`).join("") +
+    `</tbody></table></div>`;
+}
+function downloadCsv(){
+  const r = window.__lastRows; if (!r) return;
+  const q = v => { if (v === null || v === undefined) return ""; const s = typeof v === "object" ? JSON.stringify(v) : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const csv = [r.columns.map(q).join(","), ...r.rows.map(row => row.map(q).join(","))].join("\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv"})); a.download = "query_result.csv"; a.click();
+}
+function planTree(nodes, analyzed){
+  const maxSelf = Math.max(1e-9, ...nodes.map(n => n.self_ms || 0));
+  let h = `<div class="plan"><div class="pnode headrow"><div>Node</div><div class="num">${analyzed ? "est / actual rows" : "est. rows"}</div><div class="num">${analyzed ? "self ms" : "cost"}</div><div>${analyzed ? "share of time" : ""}</div></div>`;
+  nodes.forEach(n => {
+    const ratio = (n.act_rows != null) ? Math.max(n.est_rows||1, n.act_rows||1) / Math.max(1, Math.min(n.est_rows||1, n.act_rows||1)) : 1;
+    const hot = (n.self_pct || 0) >= 30;
+    const det = n.details || {};
+    const dl = ["Filter","Index Cond","Hash Cond","Join Filter","Sort Key","Sort Method","Rows Removed by Filter","Hash Batches","Heap Fetches"].filter(k => det[k] !== undefined).map(k => `${k}: ${Array.isArray(det[k]) ? det[k].join(", ") : det[k]}`).join(" · ");
+    h += `<div class="pnode ${hot ? "hot" : ""}"><div class="lab" style="padding-left:${n.depth*16}px" title="${esc(n.label)}">${n.depth ? "↳ " : ""}${esc(n.label)}${dl ? `<div class="pdetail" style="padding-left:14px">${esc(dl)}</div>` : ""}</div>
+      <div class="num">${fmt(n.est_rows,0)}${n.act_rows != null ? ` / <span class="${ratio >= 10 ? "bad" : ""}">${fmt(n.act_rows,0)}</span>` : ""}${n.loops > 1 ? ` ×${fmt(n.loops,0)}` : ""}</div>
+      <div class="num">${analyzed ? fmt(n.self_ms) : fmt(n.est_cost,0)}</div>
+      <div>${analyzed ? `<div class="bar"><span style="width:${Math.max(1, 100 * (n.self_ms||0) / maxSelf)}%"></span></div><div class="small muted">${fmt(n.self_pct)}%</div>` : ""}</div></div>`;
+  });
+  return h + `</div>`;
+}
+
+// ------------------------------------------------------------------ chat
+function md(text){
+  const parts = String(text || "").split(/```(\w+)?\n?([\s\S]*?)```/g);
+  let out = "";
+  for (let i = 0; i < parts.length; i++){
+    if (i % 3 === 0){
+      const lines = esc(parts[i]).split("\n"); let inList = false;
+      for (let ln of lines){
+        ln = ln.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+        if (/^\s*[-*] /.test(ln)){ if (!inList){ out += "<ul>"; inList = true; } out += "<li>" + ln.replace(/^\s*[-*] /, "") + "</li>"; continue; }
+        if (inList){ out += "</ul>"; inList = false; }
+        const hm = ln.match(/^(#{1,4}) (.*)/);
+        if (hm) out += `<h4>${hm[2]}</h4>`; else if (ln.trim()) out += `<p>${ln}</p>`;
+      }
+      if (inList) out += "</ul>";
+    } else if (i % 3 === 2) out += codeBlock(parts[i]);
+  }
+  return `<div class="md">${out}</div>`;
+}
+function renderChat(){
+  $("chatLog").innerHTML = chatMsgs.map(m => {
+    if (m.role === "user") return `<div class="msg user">${esc(m.content)}</div>`;
+    let h = `<div class="msg">${m.pending ? `<span class="spinner"></span> Working - calling tools...` : md(m.content)}${m.via ? `<div class="small muted">via ${esc(m.via)}</div>` : ""}`;
+    if (m.trace && m.trace.length) h += `<details class="trace"><summary>${m.trace.length} tool call${m.trace.length>1?"s":""}: ${m.trace.map(t => esc(t.tool)).join(" → ")}</summary>` +
+      m.trace.map(t => `<div class="tc">${t.is_error ? "⚠ " : ""}${esc(t.tool)}(${esc(JSON.stringify(t.args))}) · ${fmt(t.ms)} ms\n${esc(t.result_preview.slice(0, 600))}</div>`).join("") + `</details>`;
+    return h + `</div>`;
+  }).join("");
+}
+$("chatBtn").onclick = async () => {
+  const text = $("chatIn").value.trim(); if (!text) return;
+  chatMsgs.push({role:"user", content:text}); $("chatIn").value = "";
+  chatMsgs.push({role:"assistant", content:"", pending:true}); renderChat();
+  const btn = $("chatBtn"); busy(btn, true, "Working...");
+  try {
+    const r = await api("POST", "/api/chat", {messages: chatMsgs.filter(m => !m.pending).map(m => ({role:m.role, content:m.content})),
+                                             llm: $("chatLlm").value || null});
+    chatMsgs.pop();
+    if (r.status !== "ok") chatMsgs.push({role:"assistant", content:"Error: " + (r.error || "unknown"), trace:r.trace});
+    else if (r.fallback === "pipeline") chatMsgs.push({role:"assistant", content:"(This model has no tool use - ran the English→SQL pipeline instead.)\n\n```sql\n" + ((r.result||{}).sql || "") + "\n```"});
+    else chatMsgs.push({role:"assistant", content:r.answer, trace:r.trace, via:(r.providers_used||[]).join(", ")});
+  } catch(e){ chatMsgs.pop(); chatMsgs.push({role:"assistant", content:"Error: " + e.message}); }
+  renderChat(); busy(btn, false);
+};
+$("chatIn").addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("chatBtn").click(); });
+$("chatReset").onclick = () => { chatMsgs = []; renderChat(); };
+
+// ------------------------------------------------------------------ workload
+$("wlBtn").onclick = async () => {
+  const btn = $("wlBtn"); busy(btn, true, "Analysing...");
+  try {
+    const r = await api("GET", `/api/workload?limit=${$("wlLimit").value}&order_by=${$("wlOrder").value}`);
+    if (!r.available){ $("wlOut").innerHTML = notice("warn", esc(r.note)); busy(btn,false); return; }
+    let h = `<div class="card"><h3>Workload-wide index recommendations <span class="sub">ranked by execution time they would save across the top queries</span></h3>`;
+    if (!r.workload_index_recommendations.length) h += notice("info", "No index would materially help the top queries.");
+    r.workload_index_recommendations.forEach((x, i) => h += `<div class="rec t-index"><div class="head"><span class="prio">#${i+1}</span>${x.verified === false ? badge("unverified","heuristic") : badge("verified","HypoPG verified")} ${esc(x.table)} <span class="small muted">helps ${x.queries.length} quer${x.queries.length>1?"ies":"y"} · ~${fmt(x.weighted_exec_ms,0)} ms of recorded time${x.est_size_mb != null ? " · ~" + fmt(x.est_size_mb) + " MB" : ""}</span></div>${codeBlock(x.ddl)}</div>`);
+    h += `</div><div class="card"><h3>Top statements</h3>`;
+    r.top_queries.forEach((q, i) => {
+      h += `<div class="finding"><div class="t"><span class="prio" style="background:#18212f;color:#fff;border-radius:6px;padding:1px 7px;font-size:11px">#${i+1}</span>
+        <div class="pctbar" style="width:90px"><span style="width:${Math.min(100, q.pct_total_time||0)}%"></span></div> ${fmt(q.pct_total_time)}% of time ·
+        ${fmt(q.calls,0)} calls · mean ${fmt(q.mean_exec_time,2)} ms · total ${fmt(q.total_exec_time/1000,1)} s · cache ${fmt(q.cache_hit_pct)}% ${q.temp_blks_written ? "· temp " + fmt(q.temp_blks_written,0) + " blks" : ""} <span class="small muted">${esc(q.username||"")}</span></div>
+        ${codeBlock(q.query)}`;
+      if (q.analysis_note) h += `<div class="small muted">${esc(q.analysis_note)}</div>`;
+      const fs = [...((q.plan||{}).findings||[]), ...(q.lint||[])];
+      if (fs.length) h += `<div class="small">${fs.map(f => badge("sev-"+f.severity, f.severity) + " " + esc(f.title)).join("<br>")}</div>`;
+      ((q.index_advice||{}).recommended||[]).forEach(x => h += `<div class="small" style="margin-top:4px">→ ${x.verified ? badge("verified","index") : badge("unverified","index advice")} <code>${esc(x.ddl)}</code> ${x.verified ? `(cost -${fmt(x.gain_pct_alone)}%)` : "(heuristic, not verified)"}</div>`);
+      (q.suggested_rewrites||[]).forEach(x => h += `<details><summary>Suggested rewrite (${esc(x.rule)})</summary><div class="small muted">${esc(x.rationale)}</div>${codeBlock(x.sql)}</details>`);
+      if (q.plan) h += `<details><summary>Generic plan</summary><pre class="code">${esc(q.plan.text)}</pre></details>`;
+      h += `</div>`;
+    });
+    h += `</div><div class="card"><h3>Tables read by sequential scans</h3>${dataTable(["table","seq_scan","idx_scan","seq_tup_read","avg_rows_per_seq_scan","seq_scan_pct"], r.table_access.map(t => [t.table,t.seq_scan,t.idx_scan,t.seq_tup_read,t.avg_rows_per_seq_scan,t.seq_scan_pct]))}</div>`;
+    $("wlOut").innerHTML = h;
+  } catch(e){ $("wlOut").innerHTML = notice("err", esc(e.message)); }
+  busy(btn, false);
+};
+
+// ------------------------------------------------------------------ health
+$("hcBtn").onclick = async () => {
+  const btn = $("hcBtn"); busy(btn, true, "Checking...");
+  try {
+    const r = await api("GET", "/api/health");
+    const o = r.overview;
+    let h = `<div class="card"><div class="row"><div class="score" style="color:${r.score>=85?"var(--ok)":r.score>=60?"var(--warn)":"var(--crit)"}">${r.score}<span class="muted" style="font-size:16px">/100</span></div>
+      <div class="metrics">${metric(esc(o.database),"database")}${metric(esc(o.size),"size")}${metric(o.tables,"tables")}${metric(o.indexes,"indexes")}${metric(esc(String(o.version).split(" on ")[0].split(" (")[0]),"version")}</div></div></div>`;
+    h += `<div class="card"><h3>Checks</h3>` + r.checks.map(c => `<div class="finding"><div class="t">${badge("st-"+c.status, c.status)} ${esc(c.check.replace(/_/g," "))} <span class="muted" style="font-weight:400">${esc(c.summary)}</span></div>
+      ${c.recommendation ? `<div class="r">→ ${esc(c.recommendation)}</div>` : ""}
+      ${(Array.isArray(c.details) && c.details.length) ? `<details><summary>details</summary>${dataTable(Object.keys(c.details[0]), c.details.map(d => Object.values(d)))}</details>` :
+        (c.details && !Array.isArray(c.details) ? `<details><summary>details</summary><pre class="code">${esc(JSON.stringify(c.details, null, 2))}</pre></details>` : "")}</div>`).join("") + `</div>`;
+    h += `<div class="card"><h3>Largest tables</h3>${dataTable(Object.keys(r.largest_tables[0]||{}), r.largest_tables.map(t => Object.values(t)))}</div>`;
+    $("hcOut").innerHTML = h;
+  } catch(e){ $("hcOut").innerHTML = notice("err", esc(e.message)); }
+  busy(btn, false);
+};
+
+// ------------------------------------------------------------------ schema / history
+async function loadSchema(){
+  try {
+    const tabs = await api("GET", "/api/schema");
+    $("schemaOut").dataset.loaded = "1";
+    $("schemaOut").innerHTML = tabs.map(t => `<div class="card"><h3>${esc(t.table)} <span class="sub">~${fmt(t.est_rows,0)} rows · ${fmt(t.size_bytes/1048576)} MB${t.comment ? " · " + esc(t.comment) : ""}</span></h3>
+      ${dataTable(["column","type","null","notes"], t.columns.map(c => [c.name + (t.primary_key.includes(c.name) ? " 🔑" : ""), c.type, c.nullable ? "yes" : "no", [c.comment, (c.values||[]).length ? "values: " + c.values.slice(0,8).join(", ") : ""].filter(Boolean).join(" · ")]))}
+      <div class="small muted" style="margin-top:6px">Indexes: ${t.indexes.map(i => `${esc(i.name)} (${esc(i.columns.join(", "))}) · ${fmt(i.scans,0)} scans`).join(" | ") || "none"}${t.foreign_keys.length ? "<br>FKs: " + t.foreign_keys.map(f => esc(f.columns.join(",") + " → " + f.ref_table)).join(" | ") : ""}</div></div>`).join("");
+  } catch(e){ $("schemaOut").innerHTML = notice("err", esc(e.message)); }
+}
+async function loadHistory(){
+  try {
+    const rows = await api("GET", `/api/history?all=${$("histAll").checked}`);
+    $("histOut").innerHTML = `<div class="card">${dataTable(["when","user","action","input","status","rows","exec ms","grade"],
+      rows.map(r => [new Date(r.ts*1000).toLocaleString(), r.username, r.action, (r.input||"").slice(0,120), r.status, r.row_count, r.exec_ms, (r.summary||{}).grade || ""]))}</div>`;
+  } catch(e){ $("histOut").innerHTML = notice("err", esc(e.message)); }
+}
+$("histBtn").onclick = loadHistory; $("histAll").onchange = loadHistory;
+
+boot();
+</script>
+</body>
+</html>
